@@ -118,6 +118,31 @@ button:disabled { opacity: 0.5; cursor: default; transform: none; }
   font-size: 15px;
   box-shadow: 0 0 24px var(--glow-accent);
 }
+.provider-switch {
+  display: inline-flex;
+  align-items: center;
+}
+.provider-select {
+  appearance: none;
+  padding: 6px 28px 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card-solid);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 14px) 52%, calc(100% - 9px) 52%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+.provider-select:hover,
+.provider-select:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  outline: none;
+}
 .brand__title {
   font-weight: 750;
   letter-spacing: -0.03em;

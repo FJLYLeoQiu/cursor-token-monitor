@@ -3,6 +3,7 @@ import { applyOrder, validateThresholds } from './orderUtils';
 
 export { applyOrder, validateThresholds };
 
+export type MonitorProvider = 'cursor' | 'antigravity';
 export type GroupMode = 'model' | 'workspace';
 export type ViewMode = 'card' | 'list';
 export type DisplayMode = 'dashboard' | 'quickpick';
@@ -14,7 +15,8 @@ export type StatusBarFormat =
   | 'dotPercent'
   | 'namePercent'
   | 'full'
-  | 'runway';
+  | 'runway'
+  | 'resetDate';
 
 export interface CockpitPreferences {
   groupMode: GroupMode;
@@ -26,6 +28,7 @@ export interface CockpitPreferences {
 }
 
 export interface CockpitSettings {
+  provider: MonitorProvider;
   statusBarFormat: StatusBarFormat;
   statusBarMode: 'spend' | 'rotate';
   notificationsEnabled: boolean;
@@ -88,6 +91,7 @@ export function loadSettings(): CockpitSettings {
     critical = 85;
   }
   return {
+    provider: cfg.get<MonitorProvider>('provider', 'cursor'),
     statusBarFormat: cfg.get<StatusBarFormat>('statusBarFormat', 'full'),
     statusBarMode: cfg.get<'spend' | 'rotate'>('statusBarMode', 'spend'),
     notificationsEnabled: cfg.get<boolean>('notificationsEnabled', true),
@@ -101,6 +105,7 @@ export function loadSettings(): CockpitSettings {
 }
 
 export interface SettingsPatch {
+  provider?: MonitorProvider;
   statusBarFormat?: StatusBarFormat;
   statusBarMode?: 'spend' | 'rotate';
   notificationsEnabled?: boolean;
@@ -122,6 +127,9 @@ export async function updateSettings(patch: SettingsPatch): Promise<CockpitSetti
   }
 
   const target = vscode.ConfigurationTarget.Global;
+  if (patch.provider !== undefined) {
+    await cfg.update('provider', patch.provider, target);
+  }
   if (patch.statusBarFormat !== undefined) {
     await cfg.update('statusBarFormat', patch.statusBarFormat, target);
   }

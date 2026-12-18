@@ -2,7 +2,8 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as os from 'os';
 import * as fs from 'fs';
-import { spawn } from 'child_process';
+import { execFileSync, spawn } from 'child_process';
+import * as crypto from 'crypto';
 
 export interface CursorAuthData {
   accessToken?: string;
@@ -156,13 +157,59 @@ async function readAuthKeysWithCli(
   return out;
 }
 
+function unprotectCursorToken(rawToken: string): string {
+  const token = rawToken.trim();
+  const prefix = 'cursor-safe-storage:v1:';
+  if (!token.startsWith(prefix) || process.platform !== 'win32') {
+    return token;
+  }
+
+  const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+  const localStatePath = path.join(appData, 'Cursor', 'Local State');
+  if (!fs.existsSync(localStatePath)) {
+    throw new Error(`Cursor Local State not found at "${localStatePath}".`);
+  }
+  const localState = JSON.parse(fs.readFileSync(localStatePath, 'utf8')) as {
+    os_crypt?: { encrypted_key?: string };
+  };
+  const encKeyB64 = localState.os_crypt?.encrypted_key;
+  if (!encKeyB64) {
+    throw new Error('Cursor os_crypt.encrypted_key missing in Local State.');
+  }
+
+  const psScript = [
+    'Add-Type -AssemblyName System.Security;',
+    `$b=[Convert]::FromBase64String('${encKeyB64}');`,
+    '$dp=$b[5..($b.Length-1)];',
+    '$mk=[System.Security.Cryptography.ProtectedData]::Unprotect($dp,$null,[System.Security.Cryptography.DataProtectionScope]::CurrentUser);',
+    '[Convert]::ToBase64String($mk)',
+  ].join(' ');
+
+  const mkB64 = execFileSync('powershell.exe', ['-NoProfile', '-Command', psScript], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 5000,
+  }).trim();
+
+  const masterKey = Buffer.from(mkB64, 'base64');
+  const payload = Buffer.from(token.slice(prefix.length), 'base64');
+  const iv = payload.subarray(3, 15);
+  const ciphertext = payload.subarray(15, payload.length - 16);
+  const tag = payload.subarray(payload.length - 16);
+
+  const decipher = crypto.createDecipheriv('aes-256-gcm', masterKey, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+}
+
 function toAuthData(parsed: Record<string, string>): CursorAuthData {
-  const accessToken = parsed['cursorAuth/accessToken'];
-  if (!accessToken) {
+  const rawAccessToken = parsed['cursorAuth/accessToken'];
+  if (!rawAccessToken) {
     throw new Error(
       'No cursorAuth/accessToken found in the database. Make sure you are signed into Cursor.'
     );
   }
+  const accessToken = unprotectCursorToken(rawAccessToken);
   return {
     accessToken,
     email: parsed['cursorAuth/cachedEmail'],

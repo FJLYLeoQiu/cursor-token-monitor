@@ -37,7 +37,13 @@ export function showUsageQuickPick(vm: CockpitViewModel, actions: QuickPickActio
     {
       label: `${healthIcon(vm.planHealth)} Plan · ${vm.planName}`,
       description: `${vm.usedLabel}/${vm.limitLabel}`,
-      detail: `${vm.accountEmail} · Reset in ${vm.resetInLabel} · ${vm.billingCycleLabel}`,
+      detail: `${vm.accountEmail} · Reset: ${vm.resetDateLabel} (in ${vm.resetInLabel}) · ${vm.billingCycleLabel}`,
+      kind: vscode.QuickPickItemKind.Default,
+    },
+    {
+      label: `$(calendar) Reset Date: ${vm.resetDateLabel}`,
+      description: `Reset in ${vm.resetInLabel} (${vm.resetTimeLabel})`,
+      detail: `Billing cycle: ${vm.billingCycleLabel}`,
       kind: vscode.QuickPickItemKind.Default,
     },
     { label: 'Cards', kind: vscode.QuickPickItemKind.Separator },

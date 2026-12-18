@@ -52,15 +52,54 @@ export function formatStatusBar(
   const sand = usage.sandUsage;
   const sandText = sand && sand.usagePercent >= 0 ? ` · Bot ${formatPercent(sand.usagePercent)}` : '';
 
-  if (!plan || plan.limit <= 0) {
-    if (sand) return `${icon} GrokBot ${formatPercent(sand.usagePercent)}`;
-    return `${icon} Cursor usage`;
+  const hasUsageData =
+    (plan && (plan.limit > 0 || pct !== undefined || plan.autoPercentUsed !== undefined || plan.apiPercentUsed !== undefined)) ||
+    Boolean(sand && sand.usagePercent >= 0);
+
+  if (!hasUsageData) {
+    return `${icon} ${usage.provider === 'antigravity' ? 'Antigravity' : 'Cursor usage'}`;
+  }
+
+  if (!plan) {
+    if (sand && sand.usagePercent >= 0) return `${icon} GrokBot ${formatPercent(sand.usagePercent)}`;
+    return `${icon} ${usage.provider === 'antigravity' ? 'Antigravity' : 'Cursor usage'}`;
   }
 
   const used = centsToDollars(plan.includedSpend);
   const limit = centsToDollars(plan.limit);
   const pctText = formatPercent(pct);
   const format: StatusBarFormat = settings.statusBarFormat;
+
+  if (usage.provider === 'antigravity') {
+    const fiveH = plan.autoPercentUsed;
+    const weekly = plan.apiPercentUsed;
+    switch (format) {
+      case 'icon':
+        return icon;
+      case 'dot':
+        return `${healthDot(health)} ${icon}`;
+      case 'percent':
+        return `${icon} AG ${pctText}`;
+      case 'dotPercent':
+        return `${healthDot(health)} AG ${pctText}`;
+      case 'namePercent':
+        return `${icon} ${named?.label ?? 'Gemini'} ${pctText}`;
+      case 'resetDate': {
+        const resetStr = usage.billingCycleEndMs
+          ? ` · Reset ${new Date(usage.billingCycleEndMs).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' })}`
+          : '';
+        return `${icon} AG ${pctText}${resetStr}`;
+      }
+      case 'runway':
+      case 'full':
+      default:
+        if (fiveH !== undefined && weekly !== undefined) {
+          return `${icon} AG Gemini · 5h ${formatPercent(fiveH)} · Wk ${formatPercent(weekly)}`;
+        }
+        return `${icon} AG Gemini · ${pctText} used`;
+    }
+  }
+
   const burn = buildBurnForecast(usage, dailySpend, settings.weeklyBudgetCents);
 
   switch (format) {
@@ -86,13 +125,22 @@ export function formatStatusBar(
         burn.paceLevel === 'alert' ? 'hot' : burn.paceLevel === 'warn' ? 'fast' : 'ok';
       return `${icon} ${burn.bindingLabel} ${days} · ${pace}${sandText}`;
     }
+    case 'resetDate': {
+      const resetStr = usage.billingCycleEndMs
+        ? ` · Reset ${new Date(usage.billingCycleEndMs).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' })}`
+        : '';
+      return `${icon} ${pctText}${resetStr}${sandText}`;
+    }
     case 'full':
     default: {
       const auto = plan.autoPercentUsed;
       const api = plan.apiPercentUsed;
       if (burn?.runwayDays !== null && burn?.runwayDays !== undefined && burn.runwayDays <= burn.daysRemaining) {
         const d = Math.ceil(burn.runwayDays);
-        if (d <= 0) return `${icon} Limit risk • ${used}/${limit}${sandText}`;
+        if (d <= 0) {
+          const detail = plan.limit > 0 ? ` • ${used}/${limit}` : ` • ${pctText} used`;
+          return `${icon} Limit risk${detail}${sandText}`;
+        }
         return `${icon} ~${d}d runway · ${pctText}${sandText}`;
       }
       if (auto !== undefined && api !== undefined) {
@@ -100,11 +148,19 @@ export function formatStatusBar(
         if (health === 'critical') {
           return `${icon} ${binding} limit • Cursor ${formatPercent(auto)} · Other ${formatPercent(api)}${sandText}`;
         }
-        return `${icon} Cursor ${formatPercent(auto)} · Other ${formatPercent(api)} · ${used}/${limit}${sandText}`;
+        if (plan.limit > 0) {
+          return `${icon} Cursor ${formatPercent(auto)} · Other ${formatPercent(api)} · ${used}/${limit}${sandText}`;
+        }
+        return `${icon} Cursor ${formatPercent(auto)} · Other ${formatPercent(api)}${sandText}`;
       }
-      if (health === 'critical') return `${icon} Limit risk • ${used}/${limit}${sandText}`;
-      if (health === 'warning') return `${icon} ${pctText} used • ${used}/${limit}${sandText}`;
-      return `${icon} Safe • ${used}/${limit}${sandText}`;
+      if (plan.limit > 0) {
+        if (health === 'critical') return `${icon} Limit risk • ${used}/${limit}${sandText}`;
+        if (health === 'warning') return `${icon} ${pctText} used • ${used}/${limit}${sandText}`;
+        return `${icon} Safe • ${used}/${limit}${sandText}`;
+      }
+      if (health === 'critical') return `${icon} Limit risk • ${pctText} used${sandText}`;
+      if (health === 'warning') return `${icon} ${pctText} used${sandText}`;
+      return `${icon} Safe • ${pctText} used${sandText}`;
     }
   }
 }
@@ -134,6 +190,14 @@ export function statusBarVariants(
     variants.push(
       formatStatusBar(usage, { ...settings, statusBarFormat: 'runway' }, pinnedModelIds, dailySpend)
     );
+  }
+  if (usage.billingCycleEndMs) {
+    const d = Math.max(0, Math.ceil((usage.billingCycleEndMs - Date.now()) / 86_400_000));
+    const resetDateStr = new Date(usage.billingCycleEndMs).toLocaleDateString(undefined, {
+      month: 'numeric',
+      day: 'numeric',
+    });
+    variants.push(`$(calendar) Reset ${resetDateStr} (~${d}d)`);
   }
   if (usage.sandUsage) {
     variants.push(`$(robot) GrokBot ${formatPercent(usage.sandUsage.usagePercent)}`);

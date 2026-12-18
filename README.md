@@ -7,9 +7,10 @@ This is a fork of [ahmed404abd/cursor-token-monitor](https://github.com/ahmed404
 Lives in the **bottom status bar** of Cursor (right side) — e.g. a lightning icon with text like **`Cursor 12% · Other 8% · Bot 35%`**. The label tints **green → yellow → orange → red** from your total usage. Click it to open the private Token Cockpit.
 
 ### New in this fork
+- **Antigravity quota monitoring & manual dropdown switcher**: Switch between **Cursor** and **Antigravity** (`agy usage --json` / local Language Server `GetUserStatus`) via the Cockpit topbar dropdown, Settings (`cursorTokenMonitor.provider`), or `Cursor Token Monitor: Switch Provider (Cursor / Antigravity)`.
+- **Cursor `safe-storage` decryption on Windows**: Automatically decrypts `cursor-safe-storage:v1:` tokens from `state.vscdb` via Windows DPAPI + AES-256-GCM.
+- **Windows Taskbar & System Tray widget** ([`tray/`](tray/README.md)): Standalone silent tray + floating widget with the same **Cursor / Antigravity** dropdown switcher.
 - **Grok Bot (Sand) weekly usage**: Fetches `GetSandUsageStatus` and displays the weekly percent used in the status bar (and rotates in rotate mode).
-- Same auth token as Cursor — no extra setup.
-- Status bar shows `Bot XX%` alongside Cursor Models / Other Models when available.
 
 Cursor Token Monitor turns your signed-in account data into plan health, dual Pro quotas, **Grok Bot weekly pool**, burn runway, cache-efficiency analytics, model comparisons, trends, a 90-day heatmap, and alerts — without sending usage to a third-party service.
 

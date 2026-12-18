@@ -90,6 +90,7 @@ function sampleUsage(overrides: Partial<UsageSnapshot> = {}): UsageSnapshot {
 }
 
 const baseSettings: CockpitSettings = {
+  provider: 'cursor',
   statusBarFormat: 'full',
   statusBarMode: 'spend',
   notificationsEnabled: true,
@@ -130,6 +131,34 @@ describe('status bar formats', () => {
       formatStatusBar(usage, { ...baseSettings, statusBarFormat: 'namePercent' }, ['gpt-5']),
       /GPT 5/
     );
+    assert.match(
+      formatStatusBar(usage, { ...baseSettings, statusBarFormat: 'resetDate' }, []),
+      /Reset/
+    );
+  });
+
+  it('formats percent-based plans with no dollar limits', () => {
+    const percentUsage = sampleUsage({
+      planName: 'Premium',
+      planUsage: {
+        totalSpend: 0,
+        includedSpend: 0,
+        remaining: 0,
+        limit: 0,
+        autoPercentUsed: 5,
+        apiPercentUsed: 10,
+        totalPercentUsed: 8,
+      },
+      quotaBuckets: [
+        { id: 'cursorModels', label: 'Cursor Models', detail: '', percentUsed: 5 },
+        { id: 'otherModels', label: 'Other Models', detail: '', percentUsed: 10 },
+      ],
+    });
+
+    const full = formatStatusBar(percentUsage, { ...baseSettings, statusBarFormat: 'full' }, []);
+    assert.match(full, /Cursor 5\.0% · Other 10%/);
+    const pct = formatStatusBar(percentUsage, { ...baseSettings, statusBarFormat: 'percent' }, []);
+    assert.match(pct, /8\.0%/);
   });
 });
 
@@ -323,8 +352,9 @@ describe('view model', () => {
   });
 
   it('resetCountdown returns labels', () => {
-    const { resetInLabel, resetTimeLabel } = resetCountdown(Date.now() + 2 * 86_400_000);
+    const { resetInLabel, resetTimeLabel, resetDateLabel } = resetCountdown(Date.now() + 2 * 86_400_000);
     assert.ok(resetInLabel.includes('d') || resetInLabel.includes('h'));
     assert.notEqual(resetTimeLabel, '—');
+    assert.notEqual(resetDateLabel, '—');
   });
 });

@@ -21,6 +21,7 @@
     billingCycle: document.getElementById('billingCycle'),
     resetIn: document.getElementById('resetIn'),
     resetTime: document.getElementById('resetTime'),
+    resetDate: document.getElementById('resetDate') || document.getElementById('resetTime'),
     updatedLabel: document.getElementById('updatedLabel'),
     todaySpend: document.getElementById('todaySpend'),
     yesterdaySpend: document.getElementById('yesterdaySpend'),
@@ -88,6 +89,9 @@
     btnRefresh: document.getElementById('btnRefresh'),
     btnResetOrder: document.getElementById('btnResetOrder'),
     btnSettings: document.getElementById('btnSettings'),
+    providerSelect: document.getElementById('providerSelect'),
+    brandIcon: document.getElementById('brandIcon'),
+    brandTitle: document.getElementById('brandTitle'),
     btnExportCsv: document.getElementById('btnExportCsv'),
     btnExportJson: document.getElementById('btnExportJson'),
     btnExportMd: document.getElementById('btnExportMd'),
@@ -901,7 +905,7 @@
           <div class="row"><span class="muted">Share</span><strong>${card.sharePercent.toFixed(1)}%</strong></div>
           <div class="row"><span class="muted">Events</span><strong>${card.events}</strong></div>
           <div class="row"><span class="muted">Status</span><strong>${esc(card.health)}</strong></div>
-          <div class="row"><span class="muted">Reset in</span><strong>${esc(card.resetInLabel)}</strong></div>
+          <div class="row" title="Reset date: ${esc(card.resetDateLabel || card.resetTimeLabel)}"><span class="muted">Reset</span><strong>${esc(card.resetInLabel)}${card.resetDateLabel && card.resetDateLabel !== '—' ? ` (${esc(card.resetDateLabel)})` : ''}</strong></div>
           <div class="token-bars">
             <div class="row"><span class="muted">In ${formatToken(card.tokensIn)}</span></div>
             ${tokenBar(card.tokensIn, maxTok, '')}
@@ -1058,6 +1062,16 @@
     state.vm = vm;
     vscode.setState(state);
 
+    const activeProvider = vm.settings?.provider === 'antigravity' ? 'antigravity' : 'cursor';
+    if (els.providerSelect) els.providerSelect.value = activeProvider;
+    if (els.brandIcon) {
+      els.brandIcon.textContent = activeProvider === 'antigravity' ? 'AG' : 'CT';
+    }
+    if (els.brandTitle) {
+      els.brandTitle.textContent =
+        activeProvider === 'antigravity' ? 'Antigravity Monitor' : 'Cursor Token Cockpit';
+    }
+
     setRing(els.planRingFg, els.planRingPct, vm.percentUsed, vm.planHealth);
     if (els.planRingCaption) {
       els.planRingCaption.textContent = vm.bindingQuotaLabel
@@ -1084,7 +1098,8 @@
     els.remainingLabel.textContent = vm.remainingLabel;
     els.billingCycle.textContent = vm.billingCycleLabel;
     els.resetIn.textContent = vm.resetInLabel;
-    els.resetTime.textContent = vm.resetTimeLabel;
+    if (els.resetDate) els.resetDate.textContent = vm.resetDateLabel || vm.resetTimeLabel;
+    if (els.resetTime) els.resetTime.textContent = vm.resetTimeLabel;
     els.updatedLabel.textContent = vm.updatedLabel;
     renderTrust(vm);
     renderCacheEfficiency(vm);
@@ -1225,6 +1240,7 @@
   function fillSettingsForm(settings) {
     const form = els.settingsForm;
     if (!form || !settings) return;
+    if (form.provider) form.provider.value = settings.provider || 'cursor';
     form.statusBarFormat.value = settings.statusBarFormat;
     form.statusBarMode.value = settings.statusBarMode;
     form.notificationsEnabled.checked = !!settings.notificationsEnabled;
@@ -1265,6 +1281,11 @@
 
   els.btnRefresh?.addEventListener('click', () => vscode.postMessage({ type: 'refresh' }));
   els.btnResetOrder?.addEventListener('click', () => vscode.postMessage({ type: 'resetOrder' }));
+  els.providerSelect?.addEventListener('change', () => {
+    const provider = els.providerSelect.value;
+    if (!provider || provider === state.vm?.settings?.provider) return;
+    vscode.postMessage({ type: 'setProvider', provider });
+  });
   els.btnGroup?.addEventListener('click', () => {
     const next = state.vm?.prefs?.groupMode === 'workspace' ? 'model' : 'workspace';
     vscode.postMessage({ type: 'setGroupMode', groupMode: next });
@@ -1392,6 +1413,7 @@
     vscode.postMessage({
       type: 'updateSettings',
       settings: {
+        provider: form.provider?.value || 'cursor',
         statusBarFormat: form.statusBarFormat.value,
         statusBarMode: form.statusBarMode.value,
         notificationsEnabled: form.notificationsEnabled.checked,

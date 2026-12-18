@@ -7,6 +7,7 @@ import {
   estimateAutoModels,
   formatPercent,
   usedPercent,
+  totalUsagePercent,
 } from './usageIntelligence';
 import { ProjectUsageRecord } from './projectTracker';
 
@@ -37,9 +38,15 @@ export function buildTextReport(
     '',
     '--- Summary ---',
     plan
-      ? `Used: ${centsToDollars(plan.includedSpend)} / ${centsToDollars(plan.limit)} (${formatPercent(usedPercent(usage))})`
+      ? plan.limit > 0
+        ? `Used: ${centsToDollars(plan.includedSpend)} / ${centsToDollars(plan.limit)} (${formatPercent(usedPercent(usage))})`
+        : `Used: ${formatPercent(totalUsagePercent(usage) ?? usedPercent(usage))}`
       : 'No plan usage data',
-    plan ? `Remaining: ${centsToDollars(plan.remaining)}` : '',
+    plan
+      ? plan.limit > 0
+        ? `Remaining: ${centsToDollars(plan.remaining)}`
+        : `Remaining: ${Math.max(0, 100 - (totalUsagePercent(usage) ?? 0)).toFixed(1)}%`
+      : '',
     `Events this period: ${usage.totalEventsThisPeriod ?? 0}`,
     `Tokens in/out: ${usage.totalInputTokens ?? 0} / ${usage.totalOutputTokens ?? 0}`,
     '',
@@ -228,11 +235,21 @@ export function buildMarkdownReport(
   if (plan) {
     lines.push(`## Allowance`);
     lines.push('');
-    lines.push(`| Used | Limit | Remaining | Percent |`);
-    lines.push(`| --- | --- | --- | --- |`);
-    lines.push(
-      `| ${centsToDollars(plan.includedSpend)} | ${centsToDollars(plan.limit)} | ${centsToDollars(plan.remaining)} | ${formatPercent(usedPercent(usage))} |`
-    );
+    if (plan.limit > 0) {
+      lines.push(`| Used | Limit | Remaining | Percent |`);
+      lines.push(`| --- | --- | --- | --- |`);
+      lines.push(
+        `| ${centsToDollars(plan.includedSpend)} | ${centsToDollars(plan.limit)} | ${centsToDollars(plan.remaining)} | ${formatPercent(usedPercent(usage))} |`
+      );
+    } else {
+      lines.push(`| Used | Remaining | Total Percent |`);
+      lines.push(`| --- | --- | --- |`);
+      const totalPct = totalUsagePercent(usage) ?? usedPercent(usage);
+      const remPct = totalPct !== undefined ? Math.max(0, 100 - totalPct) : undefined;
+      lines.push(
+        `| ${formatPercent(totalPct)} | ${remPct !== undefined ? remPct.toFixed(1) + '%' : '—'} | ${formatPercent(totalPct)} |`
+      );
+    }
     lines.push('');
   }
 

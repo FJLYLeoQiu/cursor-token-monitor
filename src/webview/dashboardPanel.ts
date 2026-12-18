@@ -12,6 +12,7 @@ export type WebviewToHostMessage =
   | { type: 'reorder'; order: string[]; groupMode: 'model' | 'workspace' }
   | { type: 'resetOrder' }
   | { type: 'setGroupMode'; groupMode: 'model' | 'workspace' }
+  | { type: 'setProvider'; provider: 'cursor' | 'antigravity' }
   | { type: 'setQuotaLayout'; quotaLayout: 'graph' | 'cards' }
   | { type: 'setFlowFilters'; window: 'today' | '7d' | '30d' | 'cycle'; metric: 'spend' | 'tokens' | 'requests' }
   | { type: 'updateSettings'; settings: Record<string, unknown> }
@@ -68,11 +69,17 @@ function htmlShell(
 
   <div class="topbar">
     <div class="brand">
-      <div class="brand__icon" aria-hidden="true">CT</div>
+      <div class="brand__icon" id="brandIcon" aria-hidden="true">CT</div>
       <div>
-        <div class="brand__title">Cursor Token Cockpit</div>
+        <div class="brand__title" id="brandTitle">Cursor Token Cockpit</div>
         <div class="brand__sub" id="groupLabel">Grouped by model</div>
       </div>
+    </div>
+    <div class="provider-switch">
+      <select id="providerSelect" class="provider-select" aria-label="Monitor Provider">
+        <option value="cursor">Cursor</option>
+        <option value="antigravity">Antigravity</option>
+      </select>
     </div>
     <div class="topbar__actions">
       <button type="button" class="primary" id="btnRefresh">Refresh</button>
@@ -110,7 +117,7 @@ function htmlShell(
         <div class="kpi"><div class="label">API remaining <span class="trust-slot" data-trust="usedLimit"></span></div><div class="value" id="remainingLabel">—</div></div>
         <div class="kpi"><div class="label">Billing cycle <span class="trust-slot" data-trust="reset"></span></div><div class="value" id="billingCycle">—</div></div>
         <div class="kpi"><div class="label">Reset in <span class="trust-slot" data-trust="reset"></span></div><div class="value" id="resetIn">—</div></div>
-        <div class="kpi"><div class="label">Reset time <span class="trust-slot" data-trust="reset"></span></div><div class="value" id="resetTime">—</div></div>
+        <div class="kpi"><div class="label">Reset date <span class="trust-slot" data-trust="reset"></span></div><div class="value" id="resetDate">—</div></div>
         <div class="kpi"><div class="label">Updated <span class="trust-slot" data-trust="planPercent"></span></div><div class="value" id="updatedLabel">—</div></div>
       </div>
     </div>
@@ -345,6 +352,13 @@ function htmlShell(
       <p>Status bar, alerts, and display preferences</p>
       <form id="settingsForm">
         <div class="form-row">
+          <label for="provider">Monitor provider</label>
+          <select id="provider" name="provider">
+            <option value="cursor">Cursor</option>
+            <option value="antigravity">Antigravity</option>
+          </select>
+        </div>
+        <div class="form-row">
           <label for="statusBarFormat">Status bar format</label>
           <select id="statusBarFormat" name="statusBarFormat">
             <option value="icon">Icon only</option>
@@ -354,6 +368,7 @@ function htmlShell(
             <option value="namePercent">Name + percent</option>
             <option value="full">Full</option>
             <option value="runway">Runway (days left)</option>
+            <option value="resetDate">Percent + reset date</option>
           </select>
         </div>
         <div class="form-row">

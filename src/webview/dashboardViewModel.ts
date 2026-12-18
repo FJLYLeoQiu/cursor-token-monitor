@@ -57,6 +57,7 @@ export interface CockpitCard {
   isEstimate?: boolean;
   resetInLabel: string;
   resetTimeLabel: string;
+  resetDateLabel: string;
   pills: CardPill[];
 }
 
@@ -119,6 +120,7 @@ export interface CockpitViewModel {
   }[];
   resetInLabel: string;
   resetTimeLabel: string;
+  resetDateLabel: string;
   updatedLabel: string;
   spendSummary: SpendSummary;
   session?: {
@@ -229,9 +231,13 @@ function formatCycleRange(start?: number, end?: number): string {
   return `${new Date(start).toLocaleDateString(undefined, opts)} – ${new Date(end).toLocaleDateString(undefined, opts)}`;
 }
 
-export function resetCountdown(endMs?: number): { resetInLabel: string; resetTimeLabel: string } {
+export function resetCountdown(endMs?: number): {
+  resetInLabel: string;
+  resetTimeLabel: string;
+  resetDateLabel: string;
+} {
   if (!endMs) {
-    return { resetInLabel: '—', resetTimeLabel: '—' };
+    return { resetInLabel: '—', resetTimeLabel: '—', resetDateLabel: '—' };
   }
   const ms = Math.max(0, endMs - Date.now());
   const days = Math.floor(ms / 86_400_000);
@@ -243,7 +249,12 @@ export function resetCountdown(endMs?: number): { resetInLabel: string; resetTim
     hour: 'numeric',
     minute: '2-digit',
   });
-  return { resetInLabel, resetTimeLabel };
+  const resetDateLabel = new Date(endMs).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+  return { resetInLabel, resetTimeLabel, resetDateLabel };
 }
 
 function toCardHealth(
@@ -292,7 +303,7 @@ function buildModelCards(
   usage: UsageSnapshot,
   prefs: CockpitPreferences,
   settings: CockpitSettings,
-  reset: { resetInLabel: string; resetTimeLabel: string }
+  reset: { resetInLabel: string; resetTimeLabel: string; resetDateLabel: string }
 ): CockpitCard[] {
   const models = usage.modelUsage ?? [];
   const totalSpend = models.reduce((s, m) => s + m.chargedCents, 0) || 1;
@@ -319,6 +330,7 @@ function buildModelCards(
       isPinned: prefs.pinnedModelIds.includes(m.modelId),
       resetInLabel: reset.resetInLabel,
       resetTimeLabel: reset.resetTimeLabel,
+      resetDateLabel: reset.resetDateLabel,
       pills: modelPills(usage, m.modelId),
     };
   });
@@ -335,7 +347,7 @@ function buildWorkspaceCards(
   projects: ProjectUsageRecord[],
   prefs: CockpitPreferences,
   settings: CockpitSettings,
-  reset: { resetInLabel: string; resetTimeLabel: string }
+  reset: { resetInLabel: string; resetTimeLabel: string; resetDateLabel: string }
 ): CockpitCard[] {
   const total = projects.reduce((s, p) => s + p.chargedCents, 0) || 1;
   const cards = projects.map((p) => {
@@ -357,6 +369,7 @@ function buildWorkspaceCards(
       isEstimate: true,
       resetInLabel: reset.resetInLabel,
       resetTimeLabel: reset.resetTimeLabel,
+      resetDateLabel: reset.resetDateLabel,
       pills: [
         { label: 'Events', detail: String(p.eventCount) },
         { label: 'Last seen', detail: new Date(p.lastSeenAt).toLocaleDateString() },
@@ -556,11 +569,12 @@ export function buildCockpitViewModel(input: BuildViewModelInput): CockpitViewMo
       : buildModelCards(usage, prefs, settings, reset);
 
   const clarifyingMessage =
-    quotaBuckets.length >= 2
+    usage.provider !== 'antigravity' && quotaBuckets.length >= 2
       ? (() => {
           const cursor = quotaBuckets.find((b) => b.id === 'cursorModels');
           const other = quotaBuckets.find((b) => b.id === 'otherModels');
-          return `Included in Pro — Cursor Models ${cursor?.percentLabel ?? '—'} used · Other Models ${other?.percentLabel ?? '—'} used.`;
+          const planLabel = usage.planName ?? auth?.membershipType ?? 'Plan';
+          return `Included in ${planLabel} — Cursor Models ${cursor?.percentLabel ?? '—'} used · Other Models ${other?.percentLabel ?? '—'} used.`;
         })()
       : undefined;
 
@@ -573,15 +587,30 @@ export function buildCockpitViewModel(input: BuildViewModelInput): CockpitViewMo
       clarifyingMessage ||
       usage.displayMessage ||
       'Usage is billed against your included monthly allowance.',
-    usedLabel: plan ? centsToDollars(plan.includedSpend) : '—',
-    limitLabel: plan ? centsToDollars(plan.limit) : '—',
-    remainingLabel: plan ? centsToDollars(plan.remaining) : '—',
+    usedLabel: plan
+      ? plan.limit > 0
+        ? centsToDollars(plan.includedSpend)
+        : formatPercent(plan.totalPercentUsed ?? plan.autoPercentUsed ?? 0)
+      : '—',
+    limitLabel: plan
+      ? plan.limit > 0
+        ? centsToDollars(plan.limit)
+        : '100%'
+      : '—',
+    remainingLabel: plan
+      ? plan.limit > 0
+        ? centsToDollars(plan.remaining)
+        : plan.totalPercentUsed !== undefined
+          ? `${Math.max(0, 100 - plan.totalPercentUsed).toFixed(plan.totalPercentUsed < 10 ? 1 : 0)}%`
+          : '—'
+      : '—',
     percentUsed: ringPct,
     planHealth,
     bindingQuotaLabel: plan?.totalPercentUsed !== undefined ? 'total usage' : bindingQuotaLabel(usage),
     quotaBuckets,
     resetInLabel: reset.resetInLabel,
     resetTimeLabel: reset.resetTimeLabel,
+    resetDateLabel: reset.resetDateLabel,
     updatedLabel: updated ? updated.toLocaleTimeString() : '—',
     spendSummary,
     session: session

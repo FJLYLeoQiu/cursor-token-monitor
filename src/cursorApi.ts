@@ -18,7 +18,7 @@ export interface PlanUsage {
 }
 
 export interface QuotaBucket {
-  id: 'cursorModels' | 'otherModels';
+  id: string;
   label: string;
   detail: string;
   percentUsed: number;
@@ -98,6 +98,7 @@ export interface ChatSummary {
 
 export interface UsageSnapshot {
   source: 'modern' | 'legacy';
+  provider?: 'cursor' | 'antigravity';
   planName?: string;
   planPrice?: string;
   includedAmountCents?: number;
@@ -233,8 +234,14 @@ function toNumber(value: unknown): number {
 
 function parseTimestamp(value: unknown): number | undefined {
   if (!value) return undefined;
-  if (typeof value === 'number') return value;
+  if (typeof value === 'number') {
+    return value < 1e11 ? value * 1000 : value;
+  }
   if (typeof value === 'string') {
+    const num = Number(value);
+    if (Number.isFinite(num) && value.trim() !== '') {
+      return num < 1e11 ? num * 1000 : num;
+    }
     const ms = Date.parse(value);
     return Number.isFinite(ms) ? ms : undefined;
   }
@@ -494,8 +501,8 @@ async function fetchModernUsage(token: string): Promise<UsageSnapshot> {
     planName: plan?.planInfo?.planName,
     planPrice: plan?.planInfo?.price,
     includedAmountCents: toNumber(plan?.planInfo?.includedAmountCents),
-    billingCycleStartMs: toNumber(start),
-    billingCycleEndMs: toNumber(end),
+    billingCycleStartMs: parseTimestamp(start) ?? (toNumber(start) || undefined),
+    billingCycleEndMs: parseTimestamp(end) ?? (toNumber(end) || undefined),
     displayMessage: period?.displayMessage,
     autoModelSelectedDisplayMessage: period?.autoModelSelectedDisplayMessage
       ? String(period.autoModelSelectedDisplayMessage)
@@ -553,9 +560,9 @@ export function buildQuotaBuckets(
       percentUsed:
         planUsage.apiPercentUsed ??
         (planUsage.limit > 0 ? (planUsage.includedSpend / planUsage.limit) * 100 : 0),
-      usedCents: planUsage.includedSpend,
-      limitCents: planUsage.limit,
-      remainingCents: planUsage.remaining,
+      usedCents: planUsage.limit > 0 ? planUsage.includedSpend : undefined,
+      limitCents: planUsage.limit > 0 ? planUsage.limit : undefined,
+      remainingCents: planUsage.limit > 0 ? planUsage.remaining : undefined,
     });
   }
   return buckets;

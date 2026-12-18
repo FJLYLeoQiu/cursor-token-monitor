@@ -97,11 +97,28 @@
       {
         "command": "cursorTokenMonitor.privacyAudit",
         "title": "Cursor Token Monitor: Run Privacy Audit"
+      },
+      {
+        "command": "cursorTokenMonitor.switchProvider",
+        "title": "Cursor Token Monitor: Switch Provider (Cursor / Antigravity)"
       }
     ],
     "configuration": {
       "title": "Cursor Token Monitor",
       "properties": {
+        "cursorTokenMonitor.provider": {
+          "type": "string",
+          "enum": [
+            "cursor",
+            "antigravity"
+          ],
+          "default": "cursor",
+          "enumDescriptions": [
+            "Monitor Cursor IDE usage and quotas",
+            "Monitor Antigravity usage and quotas (agy CLI / Language Server)"
+          ],
+          "description": "Active AI usage monitor provider."
+        },
         "cursorTokenMonitor.refreshIntervalSeconds": {
           "type": "number",
           "default": 60,
@@ -136,7 +153,8 @@
             "dotPercent",
             "namePercent",
             "full",
-            "runway"
+            "runway",
+            "resetDate"
           ],
           "default": "full",
           "enumDescriptions": [
@@ -146,7 +164,8 @@
             "Dot + percent",
             "Pinned/top model name + percent",
             "Full spend vs allowance with health label",
-            "Binding pool runway (days until limit)"
+            "Binding pool runway (days until limit)",
+            "Percent + reset date"
           ],
           "description": "Status bar text format."
         },

@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { readCursorAuth, CursorAuthData } from './dbReader';
 import { fetchUsage, UsageSnapshot } from './cursorApi';
+import { fetchAntigravityUsage } from './antigravityApi';
 import {
   buildUsageInsights,
   centsToDollars,
@@ -45,7 +46,7 @@ import {
   savePreferences,
   updateSettings,
 } from './webview/preferences';
-import { buildCockpitViewModel, CockpitViewModel } from './webview/dashboardViewModel';
+import { buildCockpitViewModel, CockpitViewModel, resetCountdown } from './webview/dashboardViewModel';
 import { FlowMetric, FlowWindow } from './usageFlow';
 import {
   MessageHandler,
@@ -94,6 +95,7 @@ export function activate(context: vscode.ExtensionContext) {
     ['cursorTokenMonitor.resetCache', () => resetCache(context)],
     ['cursorTokenMonitor.checkConnection', () => checkConnection(context)],
     ['cursorTokenMonitor.privacyAudit', () => showPrivacyAudit(context)],
+    ['cursorTokenMonitor.switchProvider', () => switchProviderPick(context)],
   ];
 
   for (const [id, handler] of cmds) {
@@ -104,6 +106,11 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('cursorTokenMonitor.refreshIntervalSeconds')) {
         scheduleRefresh(context);
+      }
+      if (e.affectsConfiguration('cursorTokenMonitor.provider')) {
+        lastUsage = undefined;
+        lastVm = undefined;
+        void refresh(context);
       }
       if (
         e.affectsConfiguration('cursorTokenMonitor.statusBarMode') ||
@@ -146,20 +153,32 @@ function computeDailySpend(usage: UsageSnapshot): DaySpend[] {
 function buildVm(context: vscode.ExtensionContext, usage: UsageSnapshot): CockpitViewModel {
   const prefs = loadPreferences(context);
   const settings = loadSettings();
-  const projects =
-    lastProjects.length > 0 ? lastProjects : loadProjectRecords(context);
-  const dailyHistory = lastDailyHistory.length ? lastDailyHistory : loadHistory(context);
-  const dailySpend = computeDailySpend(usage);
+  const isExternalProvider = usage.provider === 'antigravity';
+  const projects = isExternalProvider
+    ? []
+    : lastProjects.length > 0
+      ? lastProjects
+      : loadProjectRecords(context);
+  const dailyHistory = isExternalProvider
+    ? []
+    : lastDailyHistory.length
+      ? lastDailyHistory
+      : loadHistory(context);
+  const dailySpend = isExternalProvider ? [] : computeDailySpend(usage);
   return buildCockpitViewModel({
     auth: lastAuth,
     usage,
     projects,
     dailySpend,
     dailyHistory,
-    modelHistory: lastModelHistory.length ? lastModelHistory : loadDailyModelHistory(context),
-    sessions: longestSessions(usage, 5),
+    modelHistory: isExternalProvider
+      ? []
+      : lastModelHistory.length
+        ? lastModelHistory
+        : loadDailyModelHistory(context),
+    sessions: isExternalProvider ? [] : longestSessions(usage, 5),
     spendSummary: summarizeSpend(dailySpend),
-    session: getSessionStats(usage),
+    session: isExternalProvider ? undefined : getSessionStats(usage),
     updated: lastUpdated,
     prefs,
     settings,
@@ -218,10 +237,29 @@ function buildTooltip(auth: CursorAuthData, usage: UsageSnapshot, settings: Cock
     auth.membershipType || usage.planName
       ? `Plan: ${usage.planName ?? auth.membershipType}${usage.planPrice ? ` (${usage.planPrice})` : ''}`
       : undefined,
-    usage.planUsage
-      ? `Used: ${centsToDollars(usage.planUsage.includedSpend)} / ${centsToDollars(usage.planUsage.limit)}`
+    usage.billingCycleEndMs
+      ? `Reset Date: ${new Date(usage.billingCycleEndMs).toLocaleDateString()}${
+          resetCountdown(usage.billingCycleEndMs).resetInLabel !== '—'
+            ? ` (in ${resetCountdown(usage.billingCycleEndMs).resetInLabel})`
+            : ''
+        }`
       : undefined,
-    usage.planUsage ? `Remaining: ${centsToDollars(usage.planUsage.remaining)}` : undefined,
+    usage.planUsage
+      ? usage.planUsage.limit > 0
+        ? `Used: ${centsToDollars(usage.planUsage.includedSpend)} / ${centsToDollars(usage.planUsage.limit)}`
+        : usage.planUsage.autoPercentUsed !== undefined && usage.planUsage.apiPercentUsed !== undefined
+          ? `Used: Cursor ${usage.planUsage.autoPercentUsed.toFixed(1)}% · Other ${usage.planUsage.apiPercentUsed.toFixed(1)}%`
+          : usage.planUsage.totalPercentUsed !== undefined
+            ? `Used: ${usage.planUsage.totalPercentUsed.toFixed(1)}%`
+            : undefined
+      : undefined,
+    usage.planUsage
+      ? usage.planUsage.limit > 0
+        ? `Remaining: ${centsToDollars(usage.planUsage.remaining)}`
+        : usage.planUsage.totalPercentUsed !== undefined
+          ? `Remaining: ${Math.max(0, 100 - usage.planUsage.totalPercentUsed).toFixed(1)}%`
+          : undefined
+      : undefined,
     usage.sandUsage
       ? `Grok Bot: ${usage.sandUsage.usagePercent.toFixed(0)}% used${usage.sandUsage.nextResetTimestampUtc ? ` (resets ${new Date(usage.sandUsage.nextResetTimestampUtc).toLocaleDateString()})` : ''}`
       : undefined,
@@ -237,7 +275,26 @@ function buildTooltip(auth: CursorAuthData, usage: UsageSnapshot, settings: Cock
 }
 
 async function refresh(context: vscode.ExtensionContext) {
+  const settings = loadSettings();
   try {
+    if (settings.provider === 'antigravity') {
+      statusBarItem.text = '$(sync~spin) Antigravity usage';
+      const ag = await fetchAntigravityUsage();
+      lastAuth = {
+        accessToken: '',
+        email: ag.email,
+        membershipType: ag.usage.planName,
+      };
+      lastUsage = ag.usage;
+      lastUpdated = new Date();
+      statusBarItem.command = 'cursorTokenMonitor.openDashboard';
+      applyStatusBarText();
+      statusBarItem.tooltip = buildTooltip(lastAuth, lastUsage, settings);
+      applyStatusBarAppearance(lastUsage, settings);
+      pushViewModel(context);
+      return;
+    }
+
     statusBarItem.text = '$(sync~spin) Cursor usage';
     const auth = await readCursorAuth(context);
     lastAuth = auth;
@@ -247,7 +304,6 @@ async function refresh(context: vscode.ExtensionContext) {
     lastDailyHistory = recordDailySnapshot(context, lastUsage);
     lastModelHistory = recordDailyModelHistory(context, lastUsage);
     ensureSessionBaseline(lastUsage);
-    const settings = loadSettings();
     checkUsageAlerts(context, lastUsage, computeDailySpend(lastUsage), settings);
     statusBarItem.command = 'cursorTokenMonitor.openDashboard';
     applyStatusBarText();
@@ -256,6 +312,15 @@ async function refresh(context: vscode.ExtensionContext) {
     pushViewModel(context);
   } catch (err: any) {
     const message = err?.message ?? String(err);
+    if (settings.provider === 'antigravity') {
+      statusBarItem.text = '$(warning) Antigravity offline';
+      statusBarItem.tooltip = `Failed to fetch Antigravity usage:\n${message}\n\nClick to open cockpit or switch provider.`;
+      statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
+      statusBarItem.color = undefined;
+      statusBarItem.command = 'cursorTokenMonitor.openDashboard';
+      postError(message);
+      return;
+    }
     const issue = classifySetupError(message);
     statusBarItem.text =
       issue === 'auth'
@@ -360,6 +425,14 @@ const handleWebviewMessage: MessageHandler = async (msg) => {
     case 'refresh':
       await refresh(context);
       break;
+    case 'setProvider': {
+      const nextProvider = msg.provider === 'antigravity' ? 'antigravity' : 'cursor';
+      await updateSettings({ provider: nextProvider });
+      lastUsage = undefined;
+      lastVm = undefined;
+      await refresh(context);
+      break;
+    }
     case 'reorder': {
       const prefs = loadPreferences(context);
       if (msg.groupMode === 'workspace') prefs.cardOrderWorkspace = msg.order;
@@ -444,6 +517,33 @@ const handleWebviewMessage: MessageHandler = async (msg) => {
       break;
   }
 };
+
+async function switchProviderPick(context: vscode.ExtensionContext) {
+  const current = loadSettings().provider;
+  const pick = await vscode.window.showQuickPick(
+    [
+      {
+        label: 'Cursor',
+        description: current === 'cursor' ? 'Active · Cursor IDE usage & quotas' : 'Cursor IDE usage & quotas',
+        provider: 'cursor' as const,
+      },
+      {
+        label: 'Antigravity',
+        description:
+          current === 'antigravity'
+            ? 'Active · Antigravity CLI / Language Server quotas'
+            : 'Antigravity CLI / Language Server quotas',
+        provider: 'antigravity' as const,
+      },
+    ],
+    { placeHolder: 'Select AI usage monitor provider' }
+  );
+  if (!pick) return;
+  await updateSettings({ provider: pick.provider });
+  lastUsage = undefined;
+  lastVm = undefined;
+  await refresh(context);
+}
 
 async function openUsageView(
   context: vscode.ExtensionContext,

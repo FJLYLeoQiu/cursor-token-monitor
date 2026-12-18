@@ -71,6 +71,12 @@ export function bindingQuotaLabel(usage: UsageSnapshot): string | undefined {
   const api =
     plan.apiPercentUsed ??
     (plan.limit > 0 ? (plan.includedSpend / plan.limit) * 100 : -1);
+  if (usage.provider === 'antigravity') {
+    if (auto >= 0 && api >= 0) {
+      return api >= auto ? 'Weekly Limit' : '5-Hour Limit';
+    }
+    return usage.quotaBuckets[0]?.label;
+  }
   if (auto < 0 && api < 0) return undefined;
   if (api >= auto) return 'Other Models';
   return 'Cursor Models';
@@ -132,19 +138,29 @@ export function formatPercent(value?: number): string {
 /** @deprecated Prefer formatStatusBar from statusBar.ts */
 export function formatStatusBarText(usage: UsageSnapshot): string {
   const plan = usage.planUsage;
-  if (plan && plan.limit > 0) {
+  const pct = totalUsagePercent(usage) ?? 0;
+  if (plan && (plan.limit > 0 || totalUsagePercent(usage) !== undefined)) {
     const used = centsToDollars(plan.includedSpend);
     const limit = centsToDollars(plan.limit);
-    const pct = totalUsagePercent(usage) ?? 0;
     const health = usageHealth(usage);
 
+    if (plan.limit > 0) {
+      if (health === 'critical') {
+        return `$(flame) Limit risk • ${used}/${limit}`;
+      }
+      if (health === 'warning') {
+        return `$(warning) ${formatPercent(pct)} used • ${used}/${limit}`;
+      }
+      return `$(zap) Safe • ${used}/${limit}`;
+    }
+
     if (health === 'critical') {
-      return `$(flame) Limit risk • ${used}/${limit}`;
+      return `$(flame) Limit risk • ${formatPercent(pct)} used`;
     }
     if (health === 'warning') {
-      return `$(warning) ${formatPercent(pct)} used • ${used}/${limit}`;
+      return `$(warning) ${formatPercent(pct)} used`;
     }
-    return `$(zap) Safe • ${used}/${limit}`;
+    return `$(zap) Safe • ${formatPercent(pct)} used`;
   }
 
   const legacy = usage.raw.legacy as Record<string, unknown> | undefined;
